@@ -1,0 +1,43 @@
+name: GitHub Mirror
+
+# This job replaces the Gitea push mirror. The open-source Gitea push mirror
+# has no branch filter, so it sent each work branch to the public GitHub
+# repository. This job sends only linux-fork and the tags.
+#
+# The GH_MIRROR_TOKEN secret is a fine-grained GitHub token for this one
+# repository, with Contents: Read and write.
+
+on:
+  push:
+    branches: [ linux-fork ]
+    tags: [ "*" ]
+  workflow_dispatch:
+
+# Do not cancel a queued run. Each push must get to GitHub in order.
+concurrency:
+  group: github-mirror
+  cancel-in-progress: false
+
+jobs:
+  push:
+    name: Push to GitHub
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push the ref
+        env:
+          GH_MIRROR_TOKEN: ${{ secrets.GH_MIRROR_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "${GH_MIRROR_TOKEN}" ]; then
+            echo "The GH_MIRROR_TOKEN secret is not set." >&2
+            exit 1
+          fi
+          # Send the token in a header, so that it is not in a URL or a log line.
+          auth=$(printf 'x-access-token:%s' "${GH_MIRROR_TOKEN}" | base64 -w0)
+          # No force push: if GitHub has a commit that Gitea does not have, the job fails.
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            push https://github.com/Jeagermeister/Apocrypha.git "${GITHUB_REF}:${GITHUB_REF}"
